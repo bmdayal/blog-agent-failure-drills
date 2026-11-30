@@ -7,7 +7,8 @@ This is the code for the **Agent Failure Drills** series from [Beyond the Stack]
 | Drill | Question | Folder |
 |---|---|---|
 | 1. AI agent retries | A refund succeeds but the reply is lost. What happens when the agent tries again? | [part1-retries](part1-retries) |
-| 2. AI agent rollback | Step 3 of 4 fails. Who undoes steps 1 and 2? | [part2-rollback](part2-rollback) |
+| 2. AI agent rollback | An agent charges a customer, then the courier booking fails. Who undoes the charge? | [part2-rollback](part2-rollback) |
+| 3. AI agent memory | An agent remembers a total that has since changed. Which checks stop the wrong charge? | [part3-memory](part3-memory) |
 
 ## What you need
 
@@ -63,6 +64,28 @@ Orders left half-done, out of 10,000, at a 20% chance that a call fails plus a 1
 
 **Try this:** add a fifth step and decide where it belongs in the order.
 
+## Drill 3: memory
+
+```bash
+cd part3-memory
+python3 memory.py
+python3 -m unittest -v
+```
+
+An agent quotes $25 (a $30 book with $5 off), saves it in memory and charges it later. `memory.py` compares five ways of using that memory while the price and discount may change. It writes `memory-scenarios.csv`, `memory-sweep.csv` and `memory-timelimit.csv`.
+
+Wrong charges out of 10,000, when the price and discount each change 0.25 times a day on average and the description is edited 0.5 times a day (seed 7):
+
+| Design | Wrong charges | Charges held back |
+|---|---|---|
+| Trust memory | 2,073 | 0 |
+| Check price version only | 688 | 2,949 |
+| Re-read after 1 hour | 20 | 2,053 |
+| Re-read, then charge | 15 | 2,058 |
+| Check all versions | 0 | 3,691 |
+
+**Try this:** add a third record, such as a tax rate, and see which checks notice.
+
 ## Limits
 
-These are teaching simulations, not production code. One SQLite database stands in for the services. The "close an ID" operation in Drill 2 is part of this simulation, so check what your real services support. Each article lists the limits of its drill.
+These are teaching simulations, not production code. One SQLite database stands in for the services. The "close an ID" operation in Drill 2 is part of this simulation, so check what your real services support. Drill 3 keeps all records in one database, which is what makes its single conditional write possible. Each article lists the limits of its drill.
