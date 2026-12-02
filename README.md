@@ -10,6 +10,8 @@ This is the code for the **Agent Failure Drills** series from [Beyond the Stack]
 | 2. AI agent rollback | An agent charges a customer, then the courier booking fails. Who undoes the charge? | [part2-rollback](part2-rollback) |
 | 3. AI agent memory | An agent remembers a total that has since changed. Which checks stop the wrong charge? | [part3-memory](part3-memory) |
 | 4. AI agent permissions | An agent runs on one shared account. Can it read data its user cannot? | [part4-permissions](part4-permissions) |
+| 5. AI agent data deletion | A customer asks to be deleted. Which copies of her data does the agent still see? | [part5-erasure](part5-erasure) |
+| 6. AI agent data lineage | An agent gives a wrong answer. Can you trace it to the data it relied on? | [part6-lineage](part6-lineage) |
 
 ## What you need
 
@@ -108,6 +110,46 @@ Requests, out of 6, in which a record the person or task should not see reached 
 
 **Try this:** add a second staff member with fewer rights and see which requests change.
 
+## Drill 5: erasure
+
+```bash
+cd part5-erasure
+python3 erasure.py
+python3 -m unittest -v
+```
+
+A fictional customer, Ana, asks a bookstore to delete her data. The system keeps a search index, agent memory, an answer cache, a summary, chat logs and a backup file, besides the customer table. `erasure.py` tries five ways of handling the request, then searches every store for her details, asks the agent three questions, and checks whether a nightly sync or a backup restore brings her back. It writes `erasure-results.csv`.
+
+Stores that still held her data after the request (6 stores besides the source table):
+
+| Method | Stores still holding her data |
+|---|---|
+| Delete the source row only | 6 |
+| Row, then rebuild the index | 5 |
+| Scrub her name everywhere | 5 |
+| Delete by source ID everywhere | 1 (the backup file) |
+| Source ID plus a tombstone | 1 (the backup file), and no return after sync or restore |
+
+**Try this:** add a seventh store, such as an email outbox, and see whether the check finds it.
+
+## Drill 6: lineage
+
+```bash
+cd part6-lineage
+python3 lineage.py
+python3 -m unittest -v
+```
+
+A fictional agent answers 2,000 questions over 30 days. A returns policy has three versions, and the version live is not always the version the agent used, because its search index is rebuilt weekly. At the end, 10 of 50 customers are erased. `lineage.py` compares three logs: the answer only, plus tool calls and time, and plus source IDs and versions. It writes `lineage-results.csv`.
+
+| Log | Answers rebuilt exactly (of 2,000) | Bad-policy answers found (of 239) | Erased customers' answers found (of 415) |
+|---|---|---|---|
+| Answer text only | 1,114 | 204 | 0 |
+| Plus tool calls and time | 1,461 | 204 | 74 |
+| Plus source IDs and versions | 2,000 | 239 | 415 |
+
+**Try this:** change `INDEX_EVERY` and see how the gaps between live and used versions move.
+
 ## Limits
 
-These are teaching simulations, not production code. One SQLite database stands in for the services. The "close an ID" operation in Drill 2 is part of this simulation, so check what your real services support. Drill 3 keeps all records in one database, which is what makes its single conditional write possible. Drill 4 filters results inside each tool and uses demo tokens, not a real identity provider. Each article lists the limits of its drill.
+These are teaching simulations, not production code. One SQLite database stands in for the services. The "close an ID" operation in Drill 2 is part of this simulation, so check what your real services support. Drill 3 keeps all records in one database, which is what makes its single conditional write possible. Drill 4 filters results inside each tool and uses demo tokens, not a real identity provider. Drills 5 and 6 use tiny, invented systems and say nothing about what a trained model has learned. Each article lists the limits of its drill.
