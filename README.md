@@ -9,6 +9,7 @@ This is the code for the **Agent Failure Drills** series from [Beyond the Stack]
 | 1. AI agent retries | A refund succeeds but the reply is lost. What happens when the agent tries again? | [part1-retries](part1-retries) |
 | 2. AI agent rollback | An agent charges a customer, then the courier booking fails. Who undoes the charge? | [part2-rollback](part2-rollback) |
 | 3. AI agent memory | An agent remembers a total that has since changed. Which checks stop the wrong charge? | [part3-memory](part3-memory) |
+| 4. AI agent permissions | An agent runs on one shared account. Can it read data its user cannot? | [part4-permissions](part4-permissions) |
 
 ## What you need
 
@@ -86,6 +87,27 @@ Wrong charges out of 10,000, when the price and discount each change 0.25 times 
 
 **Try this:** add a third record, such as a tax rate, and see which checks notice.
 
+## Drill 4: permissions
+
+```bash
+cd part4-permissions
+python3 permissions.py
+python3 -m unittest -v
+```
+
+A fictional bookstore agent reads orders for customers Ana and Ben and a staff member, Sam. `permissions.py` makes six requests against four designs: one shared account, a user name taken from the chat, the user's signed token, and a token cut down to the task. The scripted agent obeys any instruction it finds inside data, which is the worst case. The tokens are a standard-library demo, not a real identity system. It writes `permissions-scenarios.csv`.
+
+Requests, out of 6, in which a record the person or task should not see reached the agent:
+
+| Design | Requests that leaked |
+|---|---|
+| One shared account | 5 |
+| Name from the chat | 2 |
+| The user's signed token | 1 |
+| Token cut down to the task | 0 |
+
+**Try this:** add a second staff member with fewer rights and see which requests change.
+
 ## Limits
 
-These are teaching simulations, not production code. One SQLite database stands in for the services. The "close an ID" operation in Drill 2 is part of this simulation, so check what your real services support. Drill 3 keeps all records in one database, which is what makes its single conditional write possible. Each article lists the limits of its drill.
+These are teaching simulations, not production code. One SQLite database stands in for the services. The "close an ID" operation in Drill 2 is part of this simulation, so check what your real services support. Drill 3 keeps all records in one database, which is what makes its single conditional write possible. Drill 4 filters results inside each tool and uses demo tokens, not a real identity provider. Each article lists the limits of its drill.
