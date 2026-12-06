@@ -130,6 +130,17 @@ class World:
     def has_subject_in_source(self):
         return bool(self.db.execute("SELECT 1 FROM customers WHERE id = ?", (SUBJECT,)).fetchone())
 
+    # --- leftovers on disk ---
+    def clean_files(self):
+        """Deleting rows is not enough for a database file: old text can stay in freed pages
+        and in the write-ahead log. Rewrite the file, then empty the log."""
+        self.db.commit()
+        self.db.execute("VACUUM")
+        if self.db.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+            busy = self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+            if busy:        # another connection blocked it: do not report success
+                raise RuntimeError("write-ahead log not truncated; run the erasure again")
+
     # --- jobs that run later ---
     def nightly_sync(self):
         dead = {r[0] for r in self.db.execute("SELECT subject_id FROM tombstones")}
@@ -155,8 +166,15 @@ class World:
         self.make_index()
 
 
-def erase(world, design):
-    """Handle an erasure request for SUBJECT in one of five ways."""
+def erase(world, design, clean_files=True):
+    """Handle an erasure request for SUBJECT in one of five ways, then clean the files.
+    clean_files=False shows what is left behind without that last step."""
+    delete_copies(world, design)
+    if clean_files:
+        world.clean_files()
+
+
+def delete_copies(world, design):
     like = f"%,{SUBJECT},%"
     with world.db:
         world.db.execute("DELETE FROM orders WHERE customer_id = ?", (SUBJECT,))
@@ -220,13 +238,13 @@ FILE_CASES = {
 }
 
 
-def file_residue(case, design="delete_by_id_and_tombstone"):
+def file_residue(case, design="delete_by_id_and_tombstone", clean_files=False):
     """Run an erasure on a database FILE, then search the raw bytes of every file it made.
     The marker check in holders() reads through SQL, so it cannot see this."""
     before, after = FILE_CASES[case]
     with tempfile.TemporaryDirectory() as folder:
         world = World(os.path.join(folder, "world.db"), before)
-        erase(world, design)
+        erase(world, design, clean_files)
         for statement in after:
             world.db.execute(statement).fetchall()
         world.db.commit()
@@ -252,9 +270,14 @@ def main():
               f"back after sync={bool(r['back_after_sync'])}, back after restore={bool(r['back_after_restore'])}, "
               f"other customers still answered={bool(r['others_still_answered'])}")
     print(f"\nSame erasure (source ID plus tombstone) on a database file, SQLite {sqlite3.sqlite_version}")
-    print("Copies of each string found in the raw bytes of the database files:")
+    print("Copies of each string found in the raw bytes of the database files.")
+    print("Without the cleanup step:")
     for case in FILE_CASES:
         found, queries_see = file_residue(case)
+        print(f"  {case:42s} {found}  queries still see: {queries_see or 'nothing'}")
+    print("With erase() cleaning the files (VACUUM, then empty the log):")
+    for case in ("secure_delete off", "WAL mode, secure_delete on"):
+        found, queries_see = file_residue(case, clean_files=True)
         print(f"  {case:42s} {found}  queries still see: {queries_see or 'nothing'}")
     with open("erasure-results.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=rows[0].keys())

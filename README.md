@@ -130,7 +130,7 @@ Stores that still held her data after the request (6 stores besides the source t
 | Delete by source ID everywhere | 1 (the backup file) |
 | Source ID plus a tombstone | 1 (the backup file), and no return after sync or restore |
 
-Those counts describe what database queries can still read. The script also runs the strongest method on a database **file** and searches the raw bytes (SQLite 3.54.0). Queries saw nothing in every case.
+Those counts describe what database queries can still read. The script also runs the strongest method on a database **file** and searches the raw bytes (SQLite 3.54.0). Queries saw nothing in every case. This table is **without** a cleanup step:
 
 | Database setup | "Ana Lopez" left | "12 Elm Street" left |
 |---|---|---|
@@ -140,6 +140,13 @@ Those counts describe what database queries can still read. The script also runs
 | Turned on only after erasing | 3 | 2 |
 | WAL mode, `secure_delete` on | 6 | 3 |
 | WAL mode, then `wal_checkpoint(TRUNCATE)` | 0 | 0 |
+
+`erase()` now ends by cleaning the files: it runs `VACUUM`, then empties the write-ahead log, and raises an error if the log cannot be emptied. With that step, both strings were gone with `secure_delete` off and in WAL mode. To see the difference yourself:
+
+```bash
+python3 reproduce_residue.py off --old   # without cleanup: text stays in the file
+python3 reproduce_residue.py off         # with the fixed erase()
+```
 
 Defaults and counts can differ between SQLite builds. This check does not cover file system snapshots, replicas or what the storage device keeps.
 

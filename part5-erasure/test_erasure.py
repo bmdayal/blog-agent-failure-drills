@@ -1,3 +1,5 @@
+import os
+import tempfile
 import unittest
 
 import erasure as e
@@ -73,6 +75,41 @@ class ErasureTests(unittest.TestCase):
     def test_write_ahead_log_keeps_text_until_truncated(self):
         self.assertGreater(self.left_in_files("WAL mode, secure_delete on"), 0)
         self.assertEqual(self.left_in_files("WAL mode, on, then checkpoint (TRUNCATE)"), 0)
+
+    def test_erase_leaves_the_files_clean(self):
+        for case in ("secure_delete off", "WAL mode, secure_delete on"):
+            found, queries_see = e.file_residue(case, clean_files=True)
+            self.assertEqual((sum(found.values()), queries_see), (0, []), case)
+
+    def test_cleanup_also_removes_text_freed_before_the_request(self):
+        for pragmas in ([e.OFF], [e.OFF, e.WAL]):
+            with tempfile.TemporaryDirectory() as folder:
+                w = e.World(os.path.join(folder, "w.db"), pragmas)
+                for _ in range(3):
+                    w.make_index()                 # earlier rebuilds leave old copies behind
+                    w.build_summary()
+                e.erase(w, "delete_by_id_and_tombstone")
+                data = b""
+                for name in os.listdir(folder):
+                    with open(os.path.join(folder, name), "rb") as f:
+                        data += f.read()
+                for needle in e.FILE_NEEDLES:
+                    self.assertNotIn(needle.encode(), data, (pragmas, needle))
+                w.db.close()
+
+    def test_a_blocked_log_cleanup_is_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "w.db")
+            w = e.World(path, [e.WAL, "PRAGMA busy_timeout=100"])
+            reader = e.sqlite3.connect(path)
+            reader.execute("BEGIN")
+            reader.execute("SELECT * FROM customers").fetchall()      # holds an old view open
+            with self.assertRaises((RuntimeError, e.sqlite3.OperationalError)):
+                e.erase(w, "delete_by_id_and_tombstone")
+            reader.rollback()
+            e.erase(w, "delete_by_id_and_tombstone")                  # safe to run again
+            reader.close()
+            w.db.close()
 
 
 if __name__ == "__main__":
