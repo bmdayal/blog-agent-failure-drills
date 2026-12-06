@@ -148,6 +148,8 @@ python3 reproduce_residue.py off --old   # without cleanup: text stays in the fi
 python3 reproduce_residue.py off         # with the fixed erase()
 ```
 
+Thanks to the developer who ran this drill on a database file and reported the leftover text. The file check and the cleanup step exist because of that test.
+
 Defaults and counts can differ between SQLite builds. This check does not cover file system snapshots, replicas or what the storage device keeps.
 
 **Try this:** add a seventh store, such as an email outbox, and see whether the check finds it.
