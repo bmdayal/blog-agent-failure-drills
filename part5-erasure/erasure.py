@@ -5,8 +5,10 @@ index, its saved notes and a summary; it is a script, not a model. All data is f
 """
 import csv
 import json
+import os
 import re
 import sqlite3
+import tempfile
 import weakref
 
 SUBJECT, NAME = "C1", "Ana Lopez"
@@ -42,9 +44,11 @@ def norm(question):
 class World:
     """The source of truth plus every copy the agent system keeps."""
 
-    def __init__(self):
-        self.db = sqlite3.connect(":memory:")
+    def __init__(self, path=":memory:", pragmas=()):
+        self.db = sqlite3.connect(path)
         weakref.finalize(self, self.db.close)
+        for pragma in pragmas:
+            self.db.execute(pragma)
         self.db.executescript("""
             CREATE TABLE customers (id TEXT PRIMARY KEY, name TEXT, email TEXT, address TEXT, reads TEXT);
             CREATE TABLE orders (order_id TEXT PRIMARY KEY, customer_id TEXT, item TEXT);
@@ -203,6 +207,40 @@ def run(design):
                                           or "Oak Road" in other.ask("Where does Ben Carter live?")))
 
 
+FILE_NEEDLES = ("Ana Lopez", "12 Elm Street")
+OFF, ON, WAL = "PRAGMA secure_delete=OFF", "PRAGMA secure_delete=ON", "PRAGMA journal_mode=WAL"
+# name: (settings before any data is written, statements run after the erasure)
+FILE_CASES = {
+    "secure_delete off": ([OFF], []),
+    "secure_delete on from the start": ([ON], []),
+    "off, then VACUUM": ([OFF], ["VACUUM"]),
+    "off, turned on only after erasing": ([OFF], [ON]),
+    "WAL mode, secure_delete on": ([WAL, ON], []),
+    "WAL mode, on, then checkpoint (TRUNCATE)": ([WAL, ON], ["PRAGMA wal_checkpoint(TRUNCATE)"]),
+}
+
+
+def file_residue(case, design="delete_by_id_and_tombstone"):
+    """Run an erasure on a database FILE, then search the raw bytes of every file it made.
+    The marker check in holders() reads through SQL, so it cannot see this."""
+    before, after = FILE_CASES[case]
+    with tempfile.TemporaryDirectory() as folder:
+        world = World(os.path.join(folder, "world.db"), before)
+        erase(world, design)
+        for statement in after:
+            world.db.execute(statement).fetchall()
+        world.db.commit()
+        found = dict.fromkeys(FILE_NEEDLES, 0)
+        for name in os.listdir(folder):                  # read while the database is still open
+            with open(os.path.join(folder, name), "rb") as f:
+                data = f.read()
+            for needle in FILE_NEEDLES:
+                found[needle] += data.count(needle.encode())
+        queries_see = [s for s in world.holders() if s != "backup"]
+        world.db.close()
+    return found, queries_see
+
+
 def main():
     rows = []
     print(f"Erasure request for {NAME}; markers searched for: {MARKERS}")
@@ -213,6 +251,11 @@ def main():
         print(f"  {'':28s} questions still leaking={r['questions_leaking']} of {len(QUESTIONS)}, "
               f"back after sync={bool(r['back_after_sync'])}, back after restore={bool(r['back_after_restore'])}, "
               f"other customers still answered={bool(r['others_still_answered'])}")
+    print(f"\nSame erasure (source ID plus tombstone) on a database file, SQLite {sqlite3.sqlite_version}")
+    print("Copies of each string found in the raw bytes of the database files:")
+    for case in FILE_CASES:
+        found, queries_see = file_residue(case)
+        print(f"  {case:42s} {found}  queries still see: {queries_see or 'nothing'}")
     with open("erasure-results.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=rows[0].keys())
         w.writeheader()

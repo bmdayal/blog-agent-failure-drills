@@ -90,7 +90,7 @@ def agent_answers(rng, store, orders, n=2000):
         day = rng.random() * DAYS
         kind = rng.choices(("refund", "delivery", "recommend"), (0.5, 0.3, 0.2))[0]
         oid, cid = rng.choice(orders)
-        reads, calls = [], []
+        reads, calls, item = [], [], None
         if kind == "recommend":
             v = store.as_of(cid, day)
             reads.append((cid, v[1], cid))
@@ -100,6 +100,7 @@ def agent_answers(rng, store, orders, n=2000):
             v = store.as_of(oid, day)
             reads.append((oid, v[1], owner[oid]))
             calls.append(["get_order", {"order_id": oid}])
+            item = v[2]["item"]
             if kind == "delivery":
                 text = f"Order {oid} is {v[2]['status']}."
             else:
@@ -110,7 +111,7 @@ def agent_answers(rng, store, orders, n=2000):
                     text = f"No, order {oid} is a digital item and cannot be returned."
                 else:
                     text = f"Yes, order {oid} can be returned within 30 days."
-        records.append(dict(answer_id=i, day=round(day, 2), text=text, calls=calls,
+        records.append(dict(answer_id=i, day=round(day, 2), text=text, calls=calls, item=item,
                             reads=[dict(source=s, version=ver, subject=sub) for s, ver, sub in reads]))
     return records
 
@@ -200,10 +201,10 @@ def main():
     lag = [t for t in truth if any(r["source"] == POLICY and r["version"] != live_policy_version(t["day"])
                                    for r in t["reads"])]
     print(f"\nRefund answers where the version the agent used differs from the version live at the time: {len(lag)}")
-    early = next(t for t in lag if t["day"] < 14)        # index still on v1 while v2 is live
-    late = next(t for t in lag if t["day"] >= 20)        # index still on v2 while v3 is live
+    early = next(t for t in lag if t["day"] < 14 and t["item"] == "digital")   # index on v1 while v2 is live
+    late = next(t for t in lag if t["day"] >= 20 and t["item"] == "digital")   # index on v2 while v3 is live
     for label, t in (("v2 is live, but the agent used v1", early), ("v3 is live, but the agent used v2", late)):
-        print(f"{label}: answer {t['answer_id']} on day {t['day']}: {t['text']}")
+        print(f"{label}: answer {t['answer_id']} on day {t['day']} (a {t['item']} item): {t['text']}")
         print("  lineage log reads:", [(r['source'], r['version']) for r in t["reads"]])
     with open("lineage-results.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=rows[0].keys())

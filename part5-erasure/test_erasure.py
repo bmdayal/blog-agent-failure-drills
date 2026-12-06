@@ -55,6 +55,25 @@ class ErasureTests(unittest.TestCase):
             e.erase(w, design)
             self.assertIn("Cara Diaz", w.db.execute("SELECT text FROM summary").fetchone()[0], design)
 
+    def left_in_files(self, case):
+        found, queries_see = e.file_residue(case)
+        self.assertEqual(queries_see, [], case)              # SQL shows nothing in every case
+        return sum(found.values())
+
+    def test_deleted_text_stays_in_the_file_when_secure_delete_is_off(self):
+        self.assertGreater(self.left_in_files("secure_delete off"), 0)
+
+    def test_secure_delete_before_deleting_or_vacuum_clears_the_file(self):
+        self.assertEqual(self.left_in_files("secure_delete on from the start"), 0)
+        self.assertEqual(self.left_in_files("off, then VACUUM"), 0)
+
+    def test_turning_secure_delete_on_afterwards_is_too_late(self):
+        self.assertGreater(self.left_in_files("off, turned on only after erasing"), 0)
+
+    def test_write_ahead_log_keeps_text_until_truncated(self):
+        self.assertGreater(self.left_in_files("WAL mode, secure_delete on"), 0)
+        self.assertEqual(self.left_in_files("WAL mode, on, then checkpoint (TRUNCATE)"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

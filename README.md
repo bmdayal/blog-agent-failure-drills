@@ -130,6 +130,19 @@ Stores that still held her data after the request (6 stores besides the source t
 | Delete by source ID everywhere | 1 (the backup file) |
 | Source ID plus a tombstone | 1 (the backup file), and no return after sync or restore |
 
+Those counts describe what database queries can still read. The script also runs the strongest method on a database **file** and searches the raw bytes (SQLite 3.54.0). Queries saw nothing in every case.
+
+| Database setup | "Ana Lopez" left | "12 Elm Street" left |
+|---|---|---|
+| `secure_delete` off | 3 | 2 |
+| `secure_delete` on from the start | 0 | 0 |
+| Off, then `VACUUM` | 0 | 0 |
+| Turned on only after erasing | 3 | 2 |
+| WAL mode, `secure_delete` on | 6 | 3 |
+| WAL mode, then `wal_checkpoint(TRUNCATE)` | 0 | 0 |
+
+Defaults and counts can differ between SQLite builds. This check does not cover file system snapshots, replicas or what the storage device keeps.
+
 **Try this:** add a seventh store, such as an email outbox, and see whether the check finds it.
 
 ## Drill 6: lineage
