@@ -3,3 +3,6 @@ __pycache__/
 *.csv
 .DS_Store
 residue-test/
+.venv/
+.aws-sam/
+samconfig.toml

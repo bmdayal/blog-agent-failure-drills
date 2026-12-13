@@ -46,6 +46,8 @@ Orders refunded more than once, out of 10,000, at a 20% chance that an attempt f
 
 **Try this:** change the failure rates in `main()` and compare the designs.
 
+**On AWS:** [part1-retries/aws](part1-retries/aws) applies the same fix with AWS Lambda and Amazon DynamoDB. Unlike the drills, it needs two packages (boto3 and moto) for its local tests. It has not been deployed to AWS.
+
 ## Drill 2: rollback
 
 ```bash
