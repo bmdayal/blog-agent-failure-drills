@@ -1,0 +1,54 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Globals:
+  Function:
+    CodeUri: .
+    Runtime: python3.13
+    Timeout: 30
+    Environment:
+      Variables:
+        SERVICES_TABLE: !Ref ServicesTable
+        JOURNAL_TABLE: !Ref JournalTable
+Resources:
+  ServicesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+  JournalTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: order_id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: order_id, KeyType: HASH}
+  OrderWorkflow:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: workflow.order_handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref ServicesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref JournalTable}
+  Recovery:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: workflow.recovery_handler
+      Timeout: 120   # room to finish an order whose calls all time out
+      Environment:
+        Variables:
+          STALE_AFTER_SECONDS: "60"   # longer than the workflow's timeout
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref ServicesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref JournalTable}
+      Events:
+        EveryMinute:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+Outputs:
+  WorkflowFunctionName:
+    Value: !Ref OrderWorkflow
