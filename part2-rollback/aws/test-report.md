@@ -5,5 +5,9 @@
   - clean copy of the .py files with a second virtualenv, Python 3.15.0: 16 tests, OK
 - `cfn-lint template.yaml` (1.57.2): no findings
 
-Not run: `sam build`, any AWS deployment, Python 3.13 (the template runtime),
+- `agent/`: `python -m unittest test_app`: 6 tests, OK (Python 3.14.8, strands-agents 1.69.0,
+  bedrock-agentcore 1.26.1, boto3 1.44.23; scripted model, no Bedrock calls)
+- Local HTTP check of the AgentCore app's `/invocations` with a missing change_id: 200, error returned
+
+Not run: AgentCore deployment, a real Bedrock model, `sam build`, any AWS deployment, Python 3.13 (the template runtime),
 real concurrency (moto is an emulator).

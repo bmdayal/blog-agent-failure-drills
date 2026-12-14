@@ -3,6 +3,7 @@
 A Lambda workflow runs hold, charge, courier label and email. It writes each
 intent to a DynamoDB journal, and each service can close a step's ID.
 
+- `agent/`: Strands agent for AgentCore Runtime, with its own requirements and tests
 - `services.py`: `do` and `close` on one item per order and step
 - `journal.py`: intended steps and order state, with conditional updates
 - `workflow.py`: run, retry, roll back, recover; Lambda handlers
@@ -16,6 +17,14 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m unittest test_workflow
 ```
+
+## Test the agent (no model calls)
+
+```bash
+cd agent && pip install -r requirements.txt && python -m unittest test_app
+```
+
+Not deployed to AgentCore or run against a Bedrock model.
 
 ## Deploy (optional, may incur charges)
 
