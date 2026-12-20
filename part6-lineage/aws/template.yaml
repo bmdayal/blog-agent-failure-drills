@@ -1,0 +1,68 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Globals:
+  Function:
+    CodeUri: .
+    Runtime: python3.13
+    Timeout: 15
+    Environment:
+      Variables:
+        TABLE_PREFIX: !Sub "${AWS::StackName}-"
+Resources:
+  RecordsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-records"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+  IndexTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-index"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+  LineageTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-lineage"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+  LineageTools:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handler.tools_handler
+      Policies:
+        - DynamoDBReadPolicy: {TableName: !Ref RecordsTable}
+        - DynamoDBReadPolicy: {TableName: !Ref IndexTable}
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:PutItem          # append only: no update, no delete
+              Resource: !GetAtt LineageTable.Arn
+  RebuildIndex:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handler.index_handler
+      Policies:
+        - DynamoDBReadPolicy: {TableName: !Ref RecordsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref IndexTable}
+      Events:
+        Weekly:
+          Type: Schedule
+          Properties:
+            Schedule: rate(7 days)
+Outputs:
+  ToolsFunctionName:
+    Value: !Ref LineageTools
