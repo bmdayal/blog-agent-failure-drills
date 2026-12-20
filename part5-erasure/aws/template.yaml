@@ -1,0 +1,96 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Parameters:
+  MemoryId:
+    Type: String
+    Default: ""
+    Description: AgentCore Memory ID, if the agent uses one
+  KnowledgeBaseId:
+    Type: String
+    Default: ""
+  DataSourceId:
+    Type: String
+    Default: ""
+Globals:
+  Function:
+    CodeUri: .
+    Runtime: python3.13
+    Timeout: 60
+    Environment:
+      Variables:
+        TABLE_PREFIX: !Sub "${AWS::StackName}-"
+        DOCUMENTS_BUCKET: !Ref DocumentsBucket
+        MEMORY_ID: !Ref MemoryId
+        KNOWLEDGE_BASE_ID: !Ref KnowledgeBaseId
+        DATA_SOURCE_ID: !Ref DataSourceId
+Resources:
+  SourceTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-source"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+  CopiesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-copies"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+  RegistryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-registry"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+  TombstonesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-tombstones"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+  DocumentsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+  AskTool:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handler.ask_handler
+      Policies:
+        - DynamoDBReadPolicy: {TableName: !Ref CopiesTable}
+        - S3ReadPolicy: {BucketName: !Ref DocumentsBucket}
+  EraseCustomer:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handler.erase_handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref SourceTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref CopiesTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref RegistryTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref TombstonesTable}
+        - Statement:
+            - Effect: Allow
+              Action: [s3:ListBucketVersions, s3:DeleteObjectVersion]
+              Resource: [!GetAtt DocumentsBucket.Arn, !Sub "${DocumentsBucket.Arn}/*"]
+Outputs:
+  AskFunctionName:
+    Value: !Ref AskTool
+  EraseFunctionName:
+    Value: !Ref EraseCustomer
