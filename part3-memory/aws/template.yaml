@@ -1,0 +1,26 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  CatalogTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+  ShopTools:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: handler.handler
+      Runtime: python3.13
+      Timeout: 10
+      Environment:
+        Variables:
+          CATALOG_TABLE: !Ref CatalogTable
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref CatalogTable}
+Outputs:
+  ToolsFunctionName:
+    Value: !Ref ShopTools
