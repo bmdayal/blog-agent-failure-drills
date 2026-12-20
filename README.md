@@ -18,6 +18,8 @@ This is the code for the **Agent Failure Drills** series from [Beyond the Stack]
 - Python 3 (tested with 3.15.0)
 - No packages to install, no API keys and no network connection. Only the standard library is used.
 
+The AWS versions in each drill's `aws` folder are separate from this standard-library setup: each has its own README with the packages it needs, and none has been deployed.
+
 The "agent" in these drills is a scripted loop, not a language model. The drills test what happens after an agent decides to act. All data is fictional, and all failure rates are settings in the simulation, not measurements of a real system.
 
 ```bash
@@ -69,6 +71,8 @@ Orders left half-done, out of 10,000, at a 20% chance that a call fails plus a 1
 
 **Try this:** add a fifth step and decide where it belongs in the order.
 
+**On AWS:** [part2-rollback/aws](part2-rollback/aws) keeps a saga journal in DynamoDB, closes step IDs, and recovers stalled orders with a scheduled AWS Lambda function. It also has a Strands agent for Amazon Bedrock AgentCore. It needs boto3 and moto for its local tests, plus `strands-agents` and `bedrock-agentcore` for the agent tests. It has not been deployed to AWS.
+
 ## Drill 3: memory
 
 ```bash
@@ -91,6 +95,8 @@ Wrong charges out of 10,000, when the price and discount each change 0.25 times 
 
 **Try this:** add a third record, such as a tax rate, and see which checks notice.
 
+**On AWS:** [part3-memory/aws](part3-memory/aws) saves the source versions with a quote and checks them in one DynamoDB transaction before the charge, with a Strands agent. It needs boto3 and moto, plus the two agent packages for the agent tests. It has not been deployed to AWS.
+
 ## Drill 4: permissions
 
 ```bash
@@ -111,6 +117,8 @@ Requests, out of 6, in which a record the person or task should not see reached 
 | Token cut down to the task | 0 |
 
 **Try this:** add a second staff member with fewer rights and see which requests change.
+
+**On AWS:** [part4-permissions/aws](part4-permissions/aws) signs a token for each task with an AWS KMS HMAC key, and each Lambda tool verifies it and logs who asked, with a Strands agent. It needs boto3 and moto, plus the two agent packages for the agent tests. moto does not enforce IAM, so the split between minting and verifying is untested. It has not been deployed to AWS.
 
 ## Drill 5: erasure
 
@@ -156,6 +164,8 @@ Defaults and counts can differ between SQLite builds. This check does not cover 
 
 **Try this:** add a seventh store, such as an email outbox, and see whether the check finds it.
 
+**On AWS:** [part5-erasure/aws](part5-erasure/aws) registers every copy under its source ID and erases by ID across DynamoDB, a versioned Amazon S3 bucket and AgentCore Memory, including old S3 versions. AgentCore Memory is tested through a fake, not the service. It needs boto3 and moto, plus the two agent packages for the agent tests. It has not been deployed to AWS.
+
 ## Drill 6: lineage
 
 ```bash
@@ -173,6 +183,8 @@ A fictional agent answers 2,000 questions over 30 days. A returns policy has thr
 | Plus source IDs and versions | 2,000 | 239 | 415 |
 
 **Try this:** change `INDEX_EVERY` and see how the gaps between live and used versions move.
+
+**On AWS:** [part6-lineage/aws](part6-lineage/aws) writes each read to a DynamoDB lineage table before the data reaches the agent, and audits by query, with a Strands agent. It needs boto3 and moto, plus the two agent packages for the agent tests. It has not been deployed to AWS.
 
 ## Limits
 
