@@ -1,0 +1,38 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  TokenKey:
+    Type: AWS::KMS::Key
+    Properties:
+      KeySpec: HMAC_256
+      KeyUsage: GENERATE_VERIFY_MAC
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+  ShopTools:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: handler.handler
+      Runtime: python3.13
+      Timeout: 10
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+          TOKEN_KEY_ID: !Ref TokenKey
+      Policies:
+        - DynamoDBReadPolicy: {TableName: !Ref OrdersTable}
+        - Statement:
+            - Effect: Allow
+              Action: kms:VerifyMac          # verify only: this function cannot mint a token
+              Resource: !GetAtt TokenKey.Arn
+Outputs:
+  ToolsFunctionName:
+    Value: !Ref ShopTools
+  TokenKeyId:
+    Value: !Ref TokenKey
