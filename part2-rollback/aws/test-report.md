@@ -11,3 +11,5 @@
 
 Not run: AgentCore deployment, a real Bedrock model, `sam build`, any AWS deployment, Python 3.13 (the template runtime),
 real concurrency (moto is an emulator).
+
+Rerun 20 December 2026 from a fresh clone of the public repository, Python 3.15.0, boto3 1.44.23, moto 5.2.4 (the versions now pinned in requirements-dev.txt): all tests above pass. The runs listed above used boto3 1.43.114.
