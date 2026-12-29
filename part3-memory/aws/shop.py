@@ -8,6 +8,7 @@ One DynamoDB table holds every record, keyed by `pk`:
 
 Put the version check here, in the write, and not in the agent.
 """
+import random
 import time
 import uuid
 
@@ -16,10 +17,31 @@ import uuid
 NAMES = {"#v": "version", "#p": "price", "#a": "amount", "#b": "blurb"}
 
 
+def _only_conflict(error):
+    """True when a cancelled transaction was cancelled for one reason: another
+    transaction was using the same item. Nothing was applied, so trying again is safe."""
+    codes = {r["Code"] for r in error.response.get("CancellationReasons", [])}
+    return "TransactionConflict" in codes and codes <= {"TransactionConflict", "None"}
+
+
 class Shop:
-    def __init__(self, table):
+    def __init__(self, table, tries=3, sleep=time.sleep):
         self.table = table
         self.client = table.meta.client
+        self.tries = tries              # total attempts, so 3 means 2 retries
+        self.sleep = sleep
+
+    def _run(self, operation, **request):
+        """Run a transaction. Retry a few times, with jittered backoff, only when the
+        sole reason for the cancellation is a conflict with another transaction.
+        Any other cancellation is raised at once, and so is the last conflict."""
+        for attempt in range(1, self.tries + 1):
+            try:
+                return operation(**request)
+            except self.client.exceptions.TransactionCanceledException as error:
+                if attempt == self.tries or not _only_conflict(error):
+                    raise
+                self.sleep(random.uniform(0, 0.05 * 2 ** attempt))
 
     def _key(self, kind, name):
         return {"pk": f"{kind}#{name}"}
@@ -54,7 +76,7 @@ class Shop:
     def _read_both(self, book):
         """One snapshot of both records, so their versions belong together."""
         names = [self._key("book", book), self._key("discount", book)]
-        got = self.client.transact_get_items(TransactItems=[
+        got = self._run(self.client.transact_get_items, TransactItems=[
             {"Get": {"TableName": self.table.name, "Key": key}} for key in names])
         book_item, discount_item = (r.get("Item") for r in got["Responses"])
         return book_item, discount_item
@@ -100,12 +122,12 @@ class Shop:
             "ConditionExpression": "attribute_not_exists(pk)"}}
         checks = self._checks(memory)
         try:
-            self.client.transact_write_items(TransactItems=[*checks, charge])
+            self._run(self.client.transact_write_items, TransactItems=[*checks, charge])
             return {"status": "CHARGED", "amount": int(memory["total"])}
         except self.client.exceptions.TransactionCanceledException as error:
             reasons = error.response["CancellationReasons"]
             if not any(r["Code"] == "ConditionalCheckFailed" for r in reasons):
-                raise                           # throttled or conflicting: not a verdict
+                raise                           # throttled, or still conflicting: not a verdict
             if self.table.get_item(Key=self._key("charge", memory["quote_id"]),
                                    ConsistentRead=True).get("Item"):
                 return {"status": "ALREADY_CHARGED", "amount": int(memory["total"])}

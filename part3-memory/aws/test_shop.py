@@ -109,6 +109,85 @@ class ShopTests(unittest.TestCase):
         self.assertIsNone(self.shop.quote("S-1", "BOOK-404"))
 
 
+def cancelled(client, *codes, operation="TransactWriteItems"):
+    """The error DynamoDB returns when a transaction is cancelled (one reason per action)."""
+    reasons = [{"Code": c} for c in codes]
+    return client.exceptions.TransactionCanceledException(
+        {"Error": {"Code": "TransactionCanceledException", "Message": "cancelled"},
+         "CancellationReasons": reasons}, operation)
+
+
+class Flaky:
+    """Fail the first few calls to one client method with the given cancellation, then work."""
+
+    def __init__(self, client, method, failures, *codes):
+        self.calls, self.real = 0, getattr(client, method)
+        self.failures, self.error = failures, cancelled(client, *codes, operation=method)
+        setattr(client, method, self)
+
+    def __call__(self, **request):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise self.error
+        return self.real(**request)
+
+
+@mock_aws
+class ConflictTests(unittest.TestCase):
+    """A busy book means other transactions hold its items. moto cannot produce that
+    conflict by itself, so these tests inject the error DynamoDB documents for it."""
+
+    def setUp(self):
+        self.table = make_table()
+        self.naps = []
+        self.shop = Shop(self.table, sleep=self.naps.append)
+        self.shop.add_book("BOOK-1")
+        self.shop.quote("S-1", "BOOK-1")
+
+    def charges(self):
+        return [i for i in self.table.scan()["Items"] if i["pk"].startswith("charge#")]
+
+    def test_a_conflict_is_retried_and_the_charge_happens_once(self):
+        flaky = Flaky(self.shop.client, "transact_write_items", 2,
+                      "None", "TransactionConflict", "None")
+        self.assertEqual(self.shop.charge("S-1"), {"status": "CHARGED", "amount": 25})
+        self.assertEqual((flaky.calls, len(self.naps), len(self.charges())), (3, 2, 1))
+
+    def test_the_wait_is_short_and_grows_with_each_retry(self):
+        Flaky(self.shop.client, "transact_write_items", 2, "TransactionConflict", "None", "None")
+        self.shop.charge("S-1")
+        self.assertTrue(0 <= self.naps[0] <= 0.1 and 0 <= self.naps[1] <= 0.2)
+
+    def test_a_conflict_that_does_not_clear_is_raised_and_nothing_is_charged(self):
+        flaky = Flaky(self.shop.client, "transact_write_items", 99,
+                      "TransactionConflict", "None", "None")
+        with self.assertRaises(self.shop.client.exceptions.TransactionCanceledException):
+            self.shop.charge("S-1")
+        self.assertEqual((flaky.calls, len(self.naps), self.charges()), (3, 2, []))
+
+    def test_a_stale_quote_is_still_caught_after_a_conflict(self):
+        self.shop.change_price("BOOK-1", 35)
+        Flaky(self.shop.client, "transact_write_items", 1, "None", "TransactionConflict", "None")
+        result = self.shop.charge("S-1")
+        self.assertEqual((result["status"], result["changed"]), ("STALE", ["price"]))
+        self.assertEqual(self.charges(), [])
+
+    def test_other_cancellations_are_not_retried(self):
+        for codes in (("ThrottlingError", "None", "None"),
+                      ("TransactionConflict", "ThrottlingError", "None")):
+            with self.subTest(codes=codes):
+                flaky = Flaky(self.shop.client, "transact_write_items", 99, *codes)
+                with self.assertRaises(self.shop.client.exceptions.TransactionCanceledException):
+                    self.shop.charge("S-1")
+                self.assertEqual((flaky.calls, self.naps), (1, []))
+
+    def test_the_quote_read_is_retried_too(self):
+        flaky = Flaky(self.shop.client, "transact_get_items", 1,
+                      "TransactionConflict", "None")
+        self.assertEqual(self.shop.quote("S-2", "BOOK-1")["total"], 25)
+        self.assertEqual((flaky.calls, len(self.naps)), (2, 1))
+
+
 @mock_aws
 class ShortcutTests(unittest.TestCase):
     def test_checking_only_the_price_charges_after_the_discount_ends(self):
